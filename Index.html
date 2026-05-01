@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<title>55five PRO Tracker</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body {
+  font-family: Arial;
+  background: #0f172a;
+  color: white;
+  padding: 15px;
+}
+h1 { color: #f87171; }
+
+.card {
+  background: #1e293b;
+  padding: 15px;
+  margin-top: 10px;
+  border-radius: 10px;
+}
+
+input, button {
+  padding: 10px;
+  margin: 5px;
+  border-radius: 8px;
+  border: none;
+}
+
+button {
+  background: #f87171;
+  color: white;
+  cursor: pointer;
+}
+
+.grid {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.badge {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.besar { background: orange; }
+.kecil { background: #3b82f6; }
+
+table {
+  width: 100%;
+  margin-top: 10px;
+}
+td { padding: 5px; text-align: center; }
+</style>
+</head>
+
+<body>
+
+<h1>🔥 55five PRO Tracker</h1>
+
+<div class="card">
+  <input id="periode" placeholder="Periode">
+  <input id="angka" type="number" placeholder="0-9">
+  <button onclick="tambah()">Tambah</button>
+  <button onclick="resetData()">Reset</button>
+</div>
+
+<div class="card">
+  <h3>Prediksi Selanjutnya</h3>
+  <h2 id="prediksi">-</h2>
+</div>
+
+<div class="card grid">
+  <div>
+    <h4>Odds</h4>
+    <p id="odds"></p>
+  </div>
+  <div>
+    <h4>Streak</h4>
+    <p id="streak"></p>
+  </div>
+  <div>
+    <h4>Akurasi</h4>
+    <p id="akurasi"></p>
+  </div>
+</div>
+
+<div class="card">
+  <canvas id="chart"></canvas>
+</div>
+
+<div class="card">
+  <h3>Data</h3>
+  <table id="tabel"></table>
+</div>
+
+<script>
+let data = JSON.parse(localStorage.getItem("data")) || [];
+let log = JSON.parse(localStorage.getItem("log")) || [];
+
+function getSize(n){ return n>=5?"Besar":"Kecil"; }
+
+function tambah(){
+  let p = document.getElementById("periode").value;
+  let a = parseInt(document.getElementById("angka").value);
+
+  if(!p || isNaN(a)) return alert("Isi data");
+
+  let size = getSize(a);
+
+  let pred = getPredictionRaw();
+  if(pred){
+    log.push({
+      pred,
+      real: size,
+      match: pred===size
+    });
+  }
+
+  data.push({periode:p, angka:a, size});
+  simpan();
+  update();
+}
+
+function simpan(){
+  localStorage.setItem("data", JSON.stringify(data));
+  localStorage.setItem("log", JSON.stringify(log));
+}
+
+function resetData(){
+  localStorage.clear();
+  location.reload();
+}
+
+function getLast(n){
+  return data.slice(-n);
+}
+
+function getProbability(){
+  let d = getLast(20);
+  let besar = d.filter(x=>x.angka>=5).length;
+  let kecil = d.length - besar;
+
+  return {
+    besar:(besar/d.length*100)||0,
+    kecil:(kecil/d.length*100)||0
+  }
+}
+
+function getStreak(){
+  if(data.length==0) return "-";
+
+  let last = data[data.length-1].size;
+  let count=0;
+
+  for(let i=data.length-1;i>=0;i--){
+    if(data[i].size==last) count++;
+    else break;
+  }
+
+  return last+" "+count+"x";
+}
+
+function getTrend(){
+  let d = getLast(5);
+  let besar = d.filter(x=>x.angka>=5).length;
+  return besar>2?"Besar":"Kecil";
+}
+
+function getPredictionRaw(){
+  if(data.length<5) return null;
+
+  let prob = getProbability();
+  let trend = getTrend();
+  let streak = getStreak();
+
+  let scoreB=0, scoreK=0;
+
+  scoreB += prob.besar;
+  scoreK += prob.kecil;
+
+  if(trend=="Besar") scoreB+=25;
+  else scoreK+=25;
+
+  if(streak.includes("Kecil 4")) scoreB+=40;
+  if(streak.includes("Besar 4")) scoreK+=40;
+
+  return scoreB>scoreK?"Besar":"Kecil";
+}
+
+function getPrediction(){
+  let p = getPredictionRaw();
+  if(!p) return "Belum cukup data";
+  return p=="Besar"?"🔥 BESAR":"❄️ KECIL";
+}
+
+function getAccuracy(){
+  if(log.length==0) return "0%";
+  let benar = log.filter(x=>x.match).length;
+  return ((benar/log.length)*100).toFixed(1)+"%";
+}
+
+function update(){
+  let prob = getProbability();
+
+  document.getElementById("odds").innerText =
+    `Besar ${prob.besar.toFixed(1)}% | Kecil ${prob.kecil.toFixed(1)}%`;
+
+  document.getElementById("streak").innerText = getStreak();
+  document.getElementById("prediksi").innerText = getPrediction();
+  document.getElementById("akurasi").innerText = getAccuracy();
+
+  renderTable();
+  renderChart();
+}
+
+function renderTable(){
+  let html = "<tr><td>Periode</td><td>Angka</td><td>Hasil</td></tr>";
+
+  data.slice().reverse().forEach(d=>{
+    html += `<tr>
+      <td>${d.periode}</td>
+      <td>${d.angka}</td>
+      <td><span class="badge ${d.size.toLowerCase()}">${d.size}</span></td>
+    </tr>`;
+  });
+
+  document.getElementById("tabel").innerHTML = html;
+}
+
+let chart;
+
+function renderChart(){
+  let ctx = document.getElementById("chart");
+
+  if(chart) chart.destroy();
+
+  chart = new Chart(ctx,{
+    type:'line',
+    data:{
+      labels:data.map(x=>x.periode),
+      datasets:[{
+        label:'Angka',
+        data:data.map(x=>x.angka),
+        tension:0.4
+      }]
+    }
+  });
+}
+
+update();
+</script>
+
+</body>
+</html>
